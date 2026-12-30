@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>1×1 Real — Dominó Multiplayer</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    :root {
+      --bg-dark: #0b1636;
+      --bg-card: #132554;
+      --gold: #f6c945;
+      --gold-dark: #d9a41e;
+      --green: #1ec973;
+      --cream: #f5ebd6;
+      --text-light: #ffffff;
+      --text-muted: #9eb0db;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Roboto, sans-serif; }
+    body { background: var(--bg-dark); color: var(--text-light); min-height: 100vh; display: flex; justify-content: center; }
+    .app { width: 100%; max-width: 440px; min-height: 100vh; background: linear-gradient(180deg, #10214d 0%, #09122b 100%); display: flex; flex-direction: column; position: relative; padding-bottom: 78px; }
+    
+    /* Header */
+    .topbar { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; background: rgba(9,18,43,0.85); border-bottom: 1px solid rgba(255,255,255,0.08); }
+    .logo { font-size: 22px; font-weight: 900; color: var(--gold); letter-spacing: 0.5px; }
+    .logo span { color: #fff; font-weight: 700; font-size: 14px; background: var(--green); padding: 2px 6px; border-radius: 6px; margin-left: 4px; color: #062415; }
+    .wallet { display: flex; align-items: center; gap: 8px; background: #172c63; padding: 6px 12px; border-radius: 20px; border: 1px solid rgba(246,201,69,0.4); }
+    .wallet strong { color: var(--gold); font-size: 15px; }
+
+    /* Online pill */
+    .online-bar { margin: 12px 16px 4px; display: flex; align-items: center; justify-content: space-between; background: rgba(255,255,255,0.06); padding: 8px 14px; border-radius: 12px; font-size: 13px; }
+    .dot { width: 9px; height: 9px; background: var(--green); border-radius: 50%; display: inline-block; margin-right: 6px; box-shadow: 0 0 8px var(--green); }
+
+    /* Auth screen */
+    .auth-box { margin: 24px 16px; background: var(--bg-card); padding: 22px; border-radius: 18px; border: 1px solid rgba(255,255,255,0.1); }
+    .auth-tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .auth-tabs button { flex: 1; padding: 10px; border: none; border-radius: 10px; background: #0d1a3d; color: var(--text-muted); font-weight: 700; cursor: pointer; }
+    .auth-tabs button.active { background: var(--gold); color: #111; }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
+    .field input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.15); background: #0a1430; color: #fff; font-size: 15px; }
+    .btn-primary { width: 100%; padding: 13px; border: none; border-radius: 12px; background: linear-gradient(180deg, #ffe074, #e5ad19); color: #141414; font-weight: 900; font-size: 15px; cursor: pointer; margin-top: 6px; }
+    .error-msg { color: #ff6b6b; font-size: 13px; margin-top: 8px; text-align: center; }
+
+    /* Lobby grid */
+    .section-title { padding: 14px 16px 8px; font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    .rooms-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; padding: 8px 16px; }
+    .ticket { background: var(--cream); color: #1b2234; border-radius: 14px; padding: 14px 10px; text-align: center; cursor: pointer; border: 2px dashed #c8b693; transition: transform 0.12s; }
+    .ticket:active { transform: scale(0.97); }
+    .ticket .val { font-size: 24px; font-weight: 900; color: #0f1c3f; }
+    .ticket .lbl { font-size: 11px; font-weight: 700; color: #6c6352; letter-spacing: 0.5px; }
+    .ticket .fee { font-size: 11px; color: #7a6f5d; margin: 6px 0; border-top: 1px dashed #c8b693; padding-top: 6px; }
+    .ticket .prize-tag { background: #142759; color: var(--gold); font-size: 12px; font-weight: 800; padding: 5px 8px; border-radius: 8px; display: inline-block; }
+
+    /* Waiting overlay */
+    .overlay { position: fixed; inset: 0; background: rgba(7,13,31,0.92); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 50; padding: 24px; text-align: center; }
+    .overlay.show { display: flex; }
+    .spinner { width: 46px; height: 46px; border: 4px solid rgba(255,255,255,0.15); border-top-color: var(--gold); border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 16px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Game Arena */
+    .arena { display: none; flex-direction: column; flex: 1; padding: 10px 12px; }
+    .arena.show { display: flex; }
+    .opp-bar { display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.07); padding: 10px 12px; border-radius: 12px; }
+    .turn-badge { padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 800; }
+    .turn-me { background: var(--green); color: #052614; }
+    .turn-opp { background: #304275; color: #cbd6f5; }
+
+    .board-area { flex: 1; margin: 10px 0; background: radial-gradient(circle, #186a43 0%, #0e462b 100%); border: 3px solid #2b8a5c; border-radius: 16px; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; min-height: 250px; overflow-x: auto; }
+    .ends-info { display: flex; justify-content: space-between; font-size: 12px; background: rgba(0,0,0,0.3); padding: 5px 10px; border-radius: 8px; }
+    .board-tiles { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; margin: auto 0; padding: 8px 0; }
+    .tile { background: #fffdf7; color: #111; border-radius: 7px; padding: 6px 8px; font-weight: 900; font-size: 15px; border: 2px solid #d4cbb8; box-shadow: 0 3px 0 #b8ae99; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; }
+    .tile.playable { border-color: var(--gold); box-shadow: 0 0 10px rgba(246,201,69,0.7); transform: translateY(-3px); }
+    .tile span.div { color: #999; }
+
+    .hand-controls { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }
+    .btn-draw { background: #26438c; color: #fff; border: 1px solid rgba(255,255,255,0.2); padding: 8px 14px; border-radius: 10px; font-weight: 700; font-size: 13px; cursor: pointer; }
+    .my-hand { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 8px; background: rgba(0,0,0,0.25); border-radius: 12px; }
+
+    /* Lists (Ranking / Partidas / Perfil) */
+    .tab-view { display: none; padding: 14px 16px; }
+    .tab-view.show { display: block; }
+    .card-row { background: var(--bg-card); padding: 12px 14px; border-radius: 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+
+    /* Bottom nav */
+    .nav { position: fixed; bottom: 0; width: 100%; max-width: 440px; background: #081026; border-top: 1px solid rgba(255,255,255,0.1); display: flex; justify-content: space-around; padding: 10px 0; }
+    .nav button { background: none; border: none; color: var(--text-muted); font-size: 12px; font-weight: 700; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+    .nav button.active { color: var(--gold); }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar">
+      <div class="logo">1×1 Real <span>ONLINE</span></div>
+      <div class="wallet" id="walletBox" style="display:none;">
+        <span>🪙</span>
+        <strong id="chipCount">0</strong>
+      </div>
+    </div>
+
+    <!-- TELA DE LOGIN / CADASTRO -->
+    <div id="authScreen" class="auth-box">
+      <div class="auth-tabs">
+        <button id="tabLoginBtn" class="active" onclick="switchAuth('login')">Entrar</button>
+        <button id="tabRegBtn" onclick="switchAuth('register')">Criar Conta</button>
+      </div>
+      <div id="nickField" class="field" style="display:none;">
+        <label>Seu Apelido no Jogo</label>
+        <input type="text" id="regNick" placeholder="Ex: Lucas_1x1" />
+      </div>
+      <div class="field">
+        <label>E-mail ou WhatsApp</label>
+        <input type="text" id="authContact" placeholder="seuemail@exemplo.com" />
+      </div>
+      <div class="field">
+        <label>Senha</label>
+        <input type="password" id="authPass" placeholder="••••••••" />
+      </div>
+      <button class="btn-primary" id="authSubmitBtn" onclick="submitAuth()">ENTRAR NA ARENA</button>
+      <div class="error-msg" id="authError"></div>
+    </div>
+
+    <!-- CONTEÚDO LOGADO -->
+    <div id="mainApp" style="display:none; flex:1; flex-direction:column;">
+      <div class="online-bar">
+        <div><span class="dot"></span><strong id="onlineCount">1</strong> jogadores online agora</div>
+        <div style="color:var(--gold); font-weight:700;" id="helloNick"></div>
+      </div>
+
+      <!-- ABA JOGAR (LOBBY) -->
+      <div id="viewLobby" class="tab-view show">
+        <div class="section-title">🎲 Dominó 1×1 — Escolha a Sala</div>
+        <div class="rooms-grid" id="roomsGrid"></div>
+      </div>
+
+      <!-- ABA PARTIDAS -->
+      <div id="viewMatches" class="tab-view">
+        <div class="section-title">📜 Histórico de Partidas</div>
+        <div id="matchesList">Carregando...</div>
+      </div>
+
+      <!-- ABA RANKING -->
+      <div id="viewRanking" class="tab-view">
+        <div class="section-title">🏆 Top Jogadores (Fichas)</div>
+        <div id="rankingList">Carregando...</div>
+      </div>
+
+      <!-- ABA PERFIL -->
+      <div id="viewProfile" class="tab-view">
+        <div class="section-title">👤 Meu Perfil</div>
+        <div class="card-row"><span>Apelido</span><strong id="profNick">-</strong></div>
+        <div class="card-row"><span>Contato</span><strong id="profContact">-</strong></div>
+        <div class="card-row"><span>Saldo de Fichas</span><strong style="color:var(--gold)" id="profChips">0</strong></div>
+        <div class="card-row"><span>Vitórias / Derrotas</span><strong id="profStats">0V / 0D</strong></div>
+        <button class="btn-primary" style="background:#d94343; color:#fff; margin-top:14px;" onclick="logout()">SAIR DA CONTA</button>
+      </div>
+
+      <!-- MESA DE JOGO 1x1 -->
+      <div id="gameArena" class="arena">
+        <div class="opp-bar">
+          <div>
+            <strong id="oppName">Oponente</strong>
+            <div style="font-size:12px; color:var(--text-muted);">Pedras na mão: <strong id="oppCards">7</strong></div>
+          </div>
+          <div id="turnBadge" class="turn-badge turn-opp">Aguardando...</div>
+        </div>
+
+        <div class="board-area">
+          <div class="ends-info">
+            <span>Ponta Esq: <strong id="leftEnd">-</strong></span>
+            <span>Prêmio: <strong style="color:var(--gold)" id="matchPrize">0</strong> 🪙</span>
+            <span>Ponta Dir: <strong id="rightEnd">-</strong></span>
+          </div>
+          <div class="board-tiles" id="boardTiles"></div>
+          <div style="text-align:center; font-size:11px; color:#c8f0da;">Toque em uma pedra destacada para jogar</div>
+        </div>
+
+        <div class="hand-controls">
+          <span style="font-size:13px;">Monte: <strong id="boneyardCount">14</strong> pedras</span>
+          <button class="btn-draw" onclick="drawTile()">Comprar / Passar</button>
+        </div>
+        <div class="my-hand" id="myHand"></div>
+      </div>
+    </div>
+
+    <!-- OVERLAY PROCURANDO OPONENTE -->
+    <div class="overlay" id="waitOverlay">
+      <div class="spinner"></div>
+      <h3>Procurando oponente real...</h3>
+      <p style="color:var(--text-muted); font-size:14px; margin:8px 0 18px;" id="waitFeeText">Entrada: 100 fichas</p>
+      <button class="btn-draw" onclick="cancelSearch()">Cancelar Busca</button>
+    </div>
+
+    <!-- MENU INFERIOR -->
+    <div class="nav" id="bottomNav" style="display:none;">
+      <button class="active" onclick="openTab('Lobby', this)">🎲<span>Jogar</span></button>
+      <button onclick="openTab('Matches', this)">📜<span>Partidas</span></button>
+      <button onclick="openTab('Ranking', this)">🏆<span>Ranking</span></button>
+      <button onclick="openTab('Profile', this)">👤<span>Perfil</span></button>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+    let authMode = 'login';
+    let currentUser = null;
+    let currentGame = null;
+
+    const ROOM_TIERS = [100, 250, 500, 1000, 2500, 5000];
+
+    function renderRooms() {
+      const grid = document.getElementById('roomsGrid');
+      grid.innerHTML = ROOM_TIERS.map(fee => {
+        const tax = Math.round(fee * 0.07);
+        const prize = Math.floor(fee * 2 * 0.93);
+        return `
+          <div class="ticket" onclick="findMatch(${fee})">
+            <div class="lbl">ENTRADA</div>
+            <div class="val">${fee} 🪙</div>
+            <div class="fee">Taxa plataforma: ${tax} 🪙</div>
+            <div class="prize-tag">Prêmio: ${prize} 🪙</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function switchAuth(mode) {
+      authMode = mode;
+      document.getElementById('tabLoginBtn').classList.toggle('active', mode === 'login');
+      document.getElementById('tabRegBtn').classList.toggle('active', mode === 'register');
+      document.getElementById('nickField').style.display = mode === 'register' ? 'block' : 'none';
+      document.getElementById('authSubmitBtn').innerText = mode === 'register' ? 'CRIAR CONTA (+2.500 FICHAS)' : 'ENTRAR NA ARENA';
+      document.getElementById('authError').innerText = '';
+    }
+
+    async function submitAuth() {
+      const contact = document.getElementById('authContact').value;
+      const password = document.getElementById('authPass').value;
+      const nickname = document.getElementById('regNick').value;
+      const url = authMode === 'register' ? '/api/register' : '/api/login';
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nickname, contact, password })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById('authError').innerText = data.error || 'Erro ao autenticar';
+        return;
+      }
+      localStorage.setItem('1x1_token', data.token);
+      initSession(data.token, data.user);
+    }
+
+    function initSession(token, user) {
+      currentUser = user;
+      document.getElementById('authScreen').style.display = 'none';
+      document.getElementById('mainApp').style.display = 'flex';
+      document.getElementById('walletBox').style.display = 'flex';
+      document.getElementById('bottomNav').style.display = 'flex';
+      updateUserUI();
+      renderRooms();
+      socket.emit('auth', token);
+    }
+
+    function updateUserUI() {
+      if (!currentUser) return;
+      document.getElementById('chipCount').innerText = currentUser.chips;
+      document.getElementById('helloNick').innerText = '@' + currentUser.nickname;
+      document.getElementById('profNick').innerText = currentUser.nickname;
+      document.getElementById('profContact').innerText = currentUser.contact || '-';
+      document.getElementById('profChips').innerText = currentUser.chips + ' fichas';
+      document.getElementById('profStats').innerText = `${currentUser.wins}V / ${currentUser.losses}D`;
+    }
+
+    async function refreshMe() {
+      const token = localStorage.getItem('1x1_token');
+      if (!token) return;
+      const res = await fetch('/api/me', { headers: { Authorization: 'Bearer ' + token } });
+      if (res.ok) {
+        const data = await res.json();
+        initSession(token, data.user);
+      } else {
+        localStorage.removeItem('1x1_token');
+      }
+    }
+
+    function logout() {
+      localStorage.removeItem('1x1_token');
+      location.reload();
+    }
+
+    function openTab(tab, btn) {
+      if (currentGame) return;
+      document.querySelectorAll('.tab-view').forEach(el => el.classList.remove('show'));
+      document.getElementById('view' + tab).classList.add('show');
+      document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+
+      if (tab === 'Ranking') loadRanking();
+      if (tab === 'Matches') loadMatches();
+    }
+
+    async function loadRanking() {
+      const res = await fetch('/api/ranking');
+      const list = await res.json();
+      document.getElementById('rankingList').innerHTML = list.map((u, i) => `
+        <div class="card-row">
+          <div><strong>#${i + 1} ${u.nickname}</strong><div style="font-size:12px;color:var(--text-muted)">${u.wins} vitórias</div></div>
+          <strong style="color:var(--gold)">${u.chips} 🪙</strong>
+        </div>
+      `).join('');
+    }
+
+    async function loadMatches() {
+      if (!currentUser) return;
+      const res = await fetch('/api/matches/' + currentUser.id);
+      const list = await res.json();
+      document.getElementById('matchesList').innerHTML = list.length ? list.map(m => {
+        const won = m.winner_id === currentUser.id;
+        return `
+          <div class="card-row">
+            <div>
+              <strong>${m.p1_name} × ${m.p2_name}</strong>
+              <div style="font-size:12px;color:var(--text-muted)">${m.reason}</div>
+            </div>
+            <strong style="color:${won ? 'var(--green)' : '#ff6b6b'}">${won ? '+' + m.prize : '-' + m.entry_fee} 🪙</strong>
+          </div>
+        `;
+      }).join('') : '<p style="color:var(--text-muted)">Nenhuma partida jogada ainda.</p>';
+    }
+
+    function findMatch(entryFee) {
+      socket.emit('find_match', { entryFee });
+    }
+
+    function cancelSearch() {
+      socket.emit('cancel_search');
+    }
+
+    socket.on('online_count', count => {
+      document.getElementById('onlineCount').innerText = count;
+    });
+
+    socket.on('match_error', msg => alert(msg));
+
+    socket.on('waiting_opponent', ({ entryFee }) => {
+      document.getElementById('waitFeeText').innerText = `Sala de ${entryFee} fichas — Aguardando adversário`;
+      document.getElementById('waitOverlay').classList.add('show');
+    });
+
+    socket.on('search_canceled', () => {
+      document.getElementById('waitOverlay').classList.remove('show');
+    });
+
+    socket.on('game_state', state => {
+      currentGame = state;
+      document.getElementById('waitOverlay').classList.remove('show');
+      document.querySelectorAll('.tab-view').forEach(el => el.classList.remove('show'));
+      document.getElementById('gameArena').classList.add('show');
+
+      document.getElementById('oppName').innerText = state.opponent.nickname;
+      document.getElementById('oppCards').innerText = state.opponent.handCount;
+      document.getElementById('leftEnd').innerText = state.leftEnd ?? '-';
+      document.getElementById('rightEnd').innerText = state.rightEnd ?? '-';
+      document.getElementById('matchPrize').innerText = state.prize;
+      document.getElementById('boneyardCount').innerText = state.boneyardCount;
+
+      const badge = document.getElementById('turnBadge');
+      badge.innerText = state.isMyTurn ? 'SUA VEZ!' : 'VEZ DO OPONENTE';
+      badge.className = 'turn-badge ' + (state.isMyTurn ? 'turn-me' : 'turn-opp');
+
+      document.getElementById('boardTiles').innerHTML = state.board.map(t =>
+        `<div class="tile">${t[0]}<span class="div">|</span>${t[1]}</div>`
+      ).join('');
+
+      document.getElementById('myHand').innerHTML = state.myHand.map((t, idx) => {
+        const canLeft = state.leftEnd === null || t[0] === state.leftEnd || t[1] === state.leftEnd;
+        const canRight = state.rightEnd === null || t[0] === state.rightEnd || t[1] === state.rightEnd;
+        const playable = state.isMyTurn && (canLeft || canRight);
+        return `<div class="tile ${playable ? 'playable' : ''}" onclick="playTile(${idx})">${t[0]}<span class="div">|</span>${t[1]}</div>`;
+      }).join('');
+    });
+
+    function playTile(idx) {
+      if (!currentGame || !currentGame.isMyTurn) return;
+      const t = currentGame.myHand[idx];
+      const { leftEnd, rightEnd, roomId } = currentGame;
+
+      if (leftEnd === null) {
+        return socket.emit('play_tile', { roomId, tileIndex: idx, side: 'left' });
+      }
+      const canLeft = t[0] === leftEnd || t[1] === leftEnd;
+      const canRight = t[0] === rightEnd || t[1] === rightEnd;
+
+      if (!canLeft && !canRight) return;
+      let side = canLeft ? 'left' : 'right';
+      if (canLeft && canRight && leftEnd !== rightEnd) {
+        side = confirm(`Jogar na ponta ESQUERDA (${leftEnd})? Clique Cancelar para jogar na DIREITA (${rightEnd}).`) ? 'left' : 'right';
+      }
+      socket.emit('play_tile', { roomId, tileIndex: idx, side });
+    }
+
+    function drawTile() {
+      if (!currentGame || !currentGame.isMyTurn) return;
+      socket.emit('draw_tile', { roomId: currentGame.roomId });
+    }
+
+    socket.on('game_over', async data => {
+      alert(`${data.isWinner ? '🏆 VOCÊ VENCEU!' : '❌ VOCÊ PERDEU!'}\n${data.reason}\nVencedor: ${data.winnerNickname}`);
+      currentGame = null;
+      document.getElementById('gameArena').classList.remove('show');
+      document.getElementById('viewLobby').classList.add('show');
+      await refreshMe();
+    });
+
+    refreshMe();
+  </script>
+</body>
+</html>
